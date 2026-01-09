@@ -1,21 +1,22 @@
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 
-// --- 1. 物理参数深度调优 (解决跳跃过快问题) ---
-const GRAVITY = 0.4; // 原来是 0.6 -> 调小重力，让下落更像飘落
-const FRICTION = 0.85; // 地面摩擦力
-const AIR_RESISTANCE = 0.98; // 原来是 0.95 -> 空中阻力减小，让空中左右移动更顺滑
-const JUMP_STRENGTH = 10; // 原来是 13 -> 配合低重力，力度也要减小
-const ACCELERATION = 0.5; // 原来是 0.8 -> 起步稍微柔和一点
-const MAX_SPEED = 3; // 最大水平速度
-const MAX_FALL_SPEED = 2; // 【新增】最大下落速度：防止掉落太快导致画面不连贯
+// --- 0. 防变速核心变量 (新增) ---
+let lastTime = 0;
+const FPS_LIMIT = 60; // 强制锁定 60 帧
+const FRAME_INTERVAL = 1000 / FPS_LIMIT; // 每一帧的时间间隔 (约 16.6ms)
+
+// --- 物理参数 ---
+const GRAVITY = 0.4;
+const FRICTION = 0.85;
+const AIR_RESISTANCE = 0.98;
+const JUMP_STRENGTH = 10;
+const ACCELERATION = 0.5;
+const MAX_SPEED = 5;
+const MAX_FALL_SPEED = 10;
 
 // --- 输入监听 ---
-const keys = {
-    right: false,
-    left: false,
-    up: false
-};
+const keys = { right: false, left: false, up: false };
 
 document.addEventListener('keydown', (e) => {
     if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = true;
@@ -40,7 +41,6 @@ class Platform {
         this.height = height;
         this.color = color;
     }
-
     draw() {
         ctx.fillStyle = this.color;
         ctx.fillRect(this.x - scrollOffset, this.y, this.width, this.height);
@@ -62,21 +62,16 @@ class Player {
     }
 
     update() {
-        // --- 水平移动 ---
-        if (keys.right) {
-            this.vx += ACCELERATION;
-        } else if (keys.left) {
-            this.vx -= ACCELERATION;
-        } else {
-            this.vx *= this.isGrounded ? FRICTION : AIR_RESISTANCE;
-        }
+        // 水平移动
+        if (keys.right) this.vx += ACCELERATION;
+        else if (keys.left) this.vx -= ACCELERATION;
+        else this.vx *= this.isGrounded ? FRICTION : AIR_RESISTANCE;
 
-        // 限制水平速度
         if (this.vx > MAX_SPEED) this.vx = MAX_SPEED;
         if (this.vx < -MAX_SPEED) this.vx = -MAX_SPEED;
         if (Math.abs(this.vx) < 0.1) this.vx = 0;
 
-        // --- 跳跃逻辑 ---
+        // 跳跃
         if (keys.up) {
             if (this.isGrounded && !this.jumpLocked) {
                 this.vy = -JUMP_STRENGTH;
@@ -87,25 +82,16 @@ class Player {
             this.jumpLocked = false;
         }
 
-        // --- 应用重力 ---
+        // 物理
         this.vy += GRAVITY;
+        if (this.vy > MAX_FALL_SPEED) this.vy = MAX_FALL_SPEED;
 
-        // 【新增】限制最大下落速度 (Terminal Velocity)
-        // 这是解决“不连贯”的关键，防止掉落速度过快导致穿模或瞬移
-        if (this.vy > MAX_FALL_SPEED) {
-            this.vy = MAX_FALL_SPEED;
-        }
-
-        // --- 更新位置 ---
         this.x += this.vx;
         this.y += this.vy;
 
-        // --- 边界处理 ---
-        if (this.x < 0) {
-            this.x = 0;
-            this.vx = 0;
-        }
-
+        // 边界
+        if (this.x < 0) { this.x = 0;
+            this.vx = 0; }
         if (this.y > canvas.height) {
             this.x = 100;
             this.y = 100;
@@ -138,13 +124,10 @@ function initLevel() {
         new Platform(2400, 350, 50, 100, 'gold')
     ];
 }
-
 initLevel();
 
-// --- 碰撞检测 ---
 function checkCollision() {
     player.isGrounded = false;
-
     platforms.forEach(platform => {
         if (
             player.x < platform.x + platform.width &&
@@ -152,7 +135,6 @@ function checkCollision() {
             player.y < platform.y + platform.height &&
             player.y + player.height > platform.y
         ) {
-            // 落地检测优化：加上一点容错范围
             if (player.vy > 0 && player.y + player.height - player.vy <= platform.y + player.vy) {
                 player.vy = 0;
                 player.y = platform.y - player.height;
@@ -162,23 +144,44 @@ function checkCollision() {
     });
 }
 
-// --- 游戏循环 ---
-function animate() {
+// --- 核心修改：防变速游戏循环 ---
+// timestamp 是浏览器自动传给 requestAnimationFrame 的当前时间
+function animate(timestamp) {
+    // 1. 再次请求下一帧 (保持循环)
+    requestAnimationFrame(animate);
+
+    // 2. 如果没有时间戳（第一次运行），直接赋值并跳过
+    if (!lastTime) {
+        lastTime = timestamp;
+        return;
+    }
+
+    // 3. 计算距离上一帧过去了多久
+    const elapsed = timestamp - lastTime;
+
+    // 4. 【核心锁帧逻辑】
+    // 如果过去的时间还不到 16.6ms (说明插件在疯狂加速)，就直接忽略，不更新画面！
+    if (elapsed < FRAME_INTERVAL) {
+        return;
+    }
+
+    // 5. 只有时间到了才更新游戏
+    // 修正 lastTime，减去多余的时间差，保证平滑
+    lastTime = timestamp - (elapsed % FRAME_INTERVAL);
+
+    // --- 原有游戏逻辑 ---
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     player.update();
     checkCollision();
 
     let targetScroll = player.x - 300;
-    if (player.x > 300) {
-        scrollOffset = targetScroll;
-    }
+    if (player.x > 300) scrollOffset = targetScroll;
     if (scrollOffset < 0) scrollOffset = 0;
 
     platforms.forEach(p => p.draw());
     player.draw();
-
-    requestAnimationFrame(animate);
 }
 
-animate();
+// 启动循环 (注意这里改用了 requestAnimationFrame 启动)
+requestAnimationFrame(animate);

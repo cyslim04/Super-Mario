@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <title>简版马里奥 | Simple Platformer</title>
+    <style>
+        body {
+            margin: 0;
+            background: #202028;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            color: white;
+            font-family: monospace;
+        }
+        
+        canvas {
+            background: #87CEEB;
+            /* 天空蓝背景 */
+            border: 4px solid #fff;
+        }
+        
+        .instructions {
+            position: absolute;
+            top: 20px;
+            text-align: center;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="instructions">
+        <h1>SUPER SQUARE</h1>
+        <p>A / D 移动，空格键 跳跃</p>
+    </div>
+    <canvas id="gameCanvas" width="800" height="500"></canvas>
+    <script src="script.js"></script>
+</body>
+
+</html>
